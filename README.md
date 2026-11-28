@@ -5,16 +5,21 @@ parallel, skipping repos whose default branch hasn't changed since the last
 run. Supports GitHub, Gitee, GitLab and GitCode as either source or
 destination.
 
+Powered by a **Rust** async engine (`funmirror-core`) and distributed across three channels:
+
+- **Native CLI binary** (`funmirror`) — single static binary, zero Python runtime required, installed via `apt` / `brew` / `cargo install` / GitHub Releases.
+- **Python package** (`pip install funmirror`) — PyO3 + maturin extension module with **zero runtime dependencies** (Python API only; no `console_scripts` entry point).
+- **Rust library crate** (`funmirror-core`) — reusable async mirroring engine on crates.io.
+
 Built for [`farfarfun-action/mirror-repo`](https://github.com/farfarfun-action/mirror-repo),
-which is a thin wrapper around this package's CLI. It reproduces the core
+which is a thin wrapper around this tool's CLI. It reproduces the core
 behavior of [`Yikun/hub-mirror-action`](https://github.com/Yikun/hub-mirror-action)
 (clone from the source platform, force-push `refs/remotes/origin/*:refs/heads/*`
 plus tags to the destination) without depending on that action, and adds three
 things it doesn't have:
 
-- **Two-phase parallelism** — a cheap, read-only *detect* phase (via a
-  [`funworker`](https://github.com/farfarfun/funworker) pipeline,
-  `--detect-workers`, default `max(workers*4, 16)`) checks every repo's
+- **Two-phase parallelism** — a cheap, read-only *detect* phase (Tokio async
+  pool, `--detect-workers`, default `max(workers*4, 16)`) checks every repo's
   commit id concurrently at high fan-out; only repos that actually differ
   move on to the heavier *sync* phase (`--workers`, default 8), which can be
   kept much lower to avoid overwhelming a rate-limited destination.
@@ -36,11 +41,40 @@ caller's job (see "Incremental sync via a state file" below).
 
 ## Install
 
+### Native CLI (zero Python dependencies)
+
 ```bash
-pip install "git+https://github.com/farfarfun/funmirror.git@v0.5.1"
+# APT (after adding the farfarfun repo, see https://farfarfun.github.io/packages/funmirror/)
+sudo apt install funmirror
+
+# Homebrew
+brew install farfarfun/packages/funmirror
+
+# Cargo
+cargo install funmirror
+
+# Or download a prebuilt static binary / .deb directly from GitHub Releases:
+# https://github.com/farfarfun/funmirror/releases
 ```
 
-## Usage
+> `funmirror` invokes `git` (and `ssh` when using deploy keys) as a subprocess, so `git` should be available on `PATH`.
+
+### Python library (zero runtime dependencies, Python API only)
+
+```bash
+pip install funmirror
+```
+
+> The PyPI wheel intentionally ships **only** the Python API (no `funmirror` console script) so it never conflicts with system-installed CLI binaries.
+
+### Rust library crate
+
+```toml
+[dependencies]
+funmirror-core = "0.1"
+```
+
+## CLI Usage
 
 ```bash
 funmirror mirror \
@@ -64,7 +98,36 @@ reference.
 
 Exit code is `1` if any repo failed to mirror; a one-line summary
 (`Mirrored X, skipped Y, failed Z (total N)`) is printed and, if
-`GITHUB_STEP_SUMMARY` is set, appended to it.
+`GITHUB_STEP_SUMMARY` is set, appended to it (and `mirrored`/`skipped`/
+`failed`/`total` are written to `GITHUB_OUTPUT` when set).
+
+## Python API
+
+```python
+import funmirror
+
+cfg = funmirror.MirrorConfig(
+    src_platform="github",
+    dst_platform="gitee",
+    src_org="my-org",
+    dst_org="my-org",
+    src_token="ghp_...",
+    dst_token="gitee_...",
+    dst_key_file="~/.ssh/gitee_deploy_key",
+    repo_names=["repo-a", "repo-b"],
+    workers=8,
+    state_file=".mirror-state/gitee.json",
+    incremental=True,
+    sync_releases=True,
+    release_limit=5,
+)
+summary = funmirror.mirror_org(cfg)
+print(summary.summary, summary.ok)
+```
+
+Also available: `funmirror.sync_repo(...)`, `funmirror.sync_releases(...)`,
+`funmirror.state_namespace(...)`, `funmirror.load_state(...)`, and
+`funmirror.save_state(...)`.
 
 ## How a single repo is mirrored
 
@@ -193,8 +256,17 @@ leaves its state entry untouched, so the next run retries it.
 ## Development
 
 ```bash
-pip install -e ".[dev]"
-pytest
+# Rust tests & lints
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --exclude funmirror-py
+
+# Build native CLI
+cargo build --release --package funmirror
+
+# Build and test Python extension
+maturin build --release --out dist
+pytest tests/test_funmirror.py
 ```
 
 ---

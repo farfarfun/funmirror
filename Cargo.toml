@@ -1,0 +1,44 @@
+# 纯虚拟工作区：根目录不再是一个 crate。三个 crate 全部在 crates/ 下，
+# 顶层 src/ 让给 Python 包（src layout）。Rust 看 crates/，Python 看 src/。
+[workspace]
+members = ["crates/funmirror-core", "crates/funmirror", "crates/funmirror-py"]
+resolver = "2"
+
+[workspace.package]
+# crates/funmirror-py（PyO3 扩展）和 crates/funmirror（CLI 二进制）跟这个号走，
+# 与 pyproject.toml 保持同步。crates/funmirror-core 维护独立的 0.x 版本线。
+version = "0.7.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/farfarfun/funmirror"
+rust-version = "1.82"
+
+[workspace.dependencies]
+async-trait = "0.1"
+clap = { version = "4", features = ["derive"] }
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
+funmirror-core = { path = "crates/funmirror-core", version = "0.1.0" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+log = "0.4"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls-webpki-roots",
+    "rustls-tls-native-roots",
+    "socks",
+    "stream",
+    "multipart",
+    "json",
+    "http2",
+    "charset",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+url = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

@@ -1,0 +1,28 @@
+[package]
+name = "funmirror"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Mirror git repositories and releases between GitHub, Gitee, GitLab, and GitCode"
+readme = "README.md"
+keywords = ["git", "mirror", "github", "gitee", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+
+[lib]
+name = "funmirror"
+path = "src/lib.rs"
+
+[[bin]]
+name = "funmirror"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+env_logger.workspace = true
+funmirror-core.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

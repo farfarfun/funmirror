@@ -4,5 +4,8 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+target/
 .venv/
 logs/
+*.so
+*.pyd

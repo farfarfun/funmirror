@@ -1,29 +1,25 @@
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
 
 [project]
 name = "funmirror"
-version = "0.6.1"
-description = "Mirror repos between hosting platforms (GitHub/Gitee/GitLab/GitCode), in parallel, skipping repos that are already up to date"
+version = "0.7.0"
+description = "Mirror git repositories and releases between hosting platforms (GitHub/Gitee/GitLab/GitCode)"
 readme = "README.md"
-requires-python = ">=3.10"
-license = "MIT"
-dependencies = [
-    "funworker>=0.1.1",
-    "farlog>=1.1.8",
-    "requests>=2.32.5",
-    "typer>=0.12.0",
+requires-python = ">=3.12"
+keywords = ["git", "mirror", "github", "gitee", "gitlab", "gitcode"]
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
 ]
+# 零运行时依赖：核心 HTTP/并发/状态管理与 release 同步全部在 Rust 扩展内完成。
+dependencies = []
+license = "MIT"
 license-files = ["LICENSE"]
 
-[[project.maintainers]]
-name = "牛哥"
-email = "niuliangtao@qq.com"
-
-[[project.maintainers]]
-name = "farfarfun"
-email = "farfarfun@qq.com"
 [[project.authors]]
 name = "牛哥"
 email = "niuliangtao@qq.com"
@@ -31,16 +27,26 @@ email = "niuliangtao@qq.com"
 [[project.authors]]
 name = "farfarfun"
 email = "farfarfun@qq.com"
-[project.optional-dependencies]
-dev = ["pytest>=8.0.0"]
+
+[[project.maintainers]]
+name = "牛哥"
+email = "niuliangtao@qq.com"
+
+[[project.maintainers]]
+name = "farfarfun"
+email = "farfarfun@qq.com"
+
+# 对齐 funget / funsecret：PyPI 包只提供 Python API，不再安装 funmirror 命令行入口。
+# 命令行统一通过 apt / brew / cargo install / GitHub Release 静态二进制分发，避免与系统 PATH 冲突。
 
 [project.urls]
 Organization = "https://github.com/farfarfun"
 Repository = "https://github.com/farfarfun/funmirror"
 Releases = "https://github.com/farfarfun/funmirror/releases"
 
-[project.scripts]
-funmirror = "funmirror.script:funmirror"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/funmirror"]
+[tool.maturin]
+features = ["pyo3/abi3-py312"]
+module-name = "funmirror._funmirror"
+python-source = "src"
+manifest-path = "crates/funmirror-py/Cargo.toml"
+strip = true
