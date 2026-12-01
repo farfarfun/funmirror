@@ -10,7 +10,10 @@
 //! ```
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+
+use fs2::FileExt;
 use std::path::Path;
 
 use serde_json::{Map, Value};
@@ -62,6 +65,21 @@ pub fn save_state(
     if path.as_os_str().is_empty() {
         return Ok(());
     }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut lock_path = path.as_os_str().to_os_string();
+    lock_path.push(".lock");
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+    FileExt::lock_exclusive(&lock)?;
+
     let mut root: BTreeMap<String, Value> = if path.exists() {
         let content = fs::read_to_string(path)?;
         serde_json::from_str(&content)?
@@ -91,15 +109,11 @@ pub fn save_state(
 
     root.insert(namespace.to_string(), serde_json::to_value(ns_map)?);
 
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
-
-    let mut json = serde_json::to_string_pretty(&root)?;
-    json.push('\n');
-    fs::write(path, json)?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer_pretty(temp.as_file_mut(), &root)?;
+    temp.write_all(b"\n")?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|err| err.error)?;
     Ok(())
 }
 
@@ -176,5 +190,33 @@ mod tests {
             },
         );
         save_state(Path::new(""), "ns", &u).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writers_preserve_namespaces() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let path = &path;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    let updates = BTreeMap::from([(
+                        "repo".to_string(),
+                        StateEntry {
+                            src_sha: n.to_string(),
+                            dst_sha: None,
+                        },
+                    )]);
+                    barrier.wait();
+                    save_state(path, &format!("namespace-{n}"), &updates).unwrap();
+                });
+            }
+        });
+        for n in 0..8 {
+            let data = load_state(&path, &format!("namespace-{n}")).unwrap();
+            assert_eq!(data["repo"].src_sha, n.to_string());
+        }
     }
 }
