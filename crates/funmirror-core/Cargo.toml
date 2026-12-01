@@ -13,6 +13,7 @@ categories = ["asynchronous", "development-tools", "network-programming"]
 [dependencies]
 async-trait.workspace = true
 futures-util.workspace = true
+fs2 = "0.4"
 log.workspace = true
 reqwest.workspace = true
 serde.workspace = true
