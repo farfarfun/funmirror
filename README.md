@@ -2,8 +2,8 @@
 
 Mirror every repo from one hosting platform's organization to another's, in
 parallel, skipping repos whose default branch hasn't changed since the last
-run. Supports GitHub, Gitee, GitLab and GitCode as either source or
-destination.
+run. Supports GitHub, Gitee, GitLab, GitCode, CNB (`cnb.cool`), and Aliyun
+Codeup (`codeup`) as either source or destination.
 
 Powered by a **Rust** async engine (`funmirror-core`) and distributed across three channels:
 
@@ -88,9 +88,13 @@ funmirror mirror \
 ```
 
 `--src-platform`/`--dst-platform` are one of `github`, `gitee`, `gitlab`,
-`gitcode`. `--src-key-file`/`--dst-key-file` (SSH key for push) are only
-required when the corresponding platform is `gitee`. `--src-endpoint`/
-`--dst-endpoint` are only used for self-hosted GitLab instances.
+`gitcode`, `cnb`, `codeup`. `--src-key-file`/`--dst-key-file` (SSH key for push)
+are only required when the corresponding platform is `gitee`. `--src-endpoint`/
+`--dst-endpoint` are used for self-hosted GitLab/CNB instances and for Aliyun
+Codeup Region edition (e.g. `farfarfun-cn-hangzhou.devops.aliyuncs.com`). For
+Codeup HTTPS push with a personal access token, pass `--dst-token` as
+`<https_username>:<yunxiao_pat>` (or bare `<yunxiao_pat>` to default username to
+`oauth2`).
 `--repo-names` is optional; if omitted, every repo in `--src-org` is
 mirrored (requires `--src-token` to list them).
 Run `funmirror --help` or `funmirror mirror --help` for the complete command
@@ -219,9 +223,11 @@ funmirror mirror --src-platform github --dst-platform gitee \
   --sync-releases --release-limit 5
 ```
 
-Currently GitHub can be a release source and Gitee a release destination.
-Other combinations are rejected up front with one line, rather than failing
-identically once per repo.
+Currently GitHub and CNB can be release sources, and Gitee and CNB can be
+release destinations. Other combinations are rejected up front with one line,
+rather than failing identically once per repo. Pass `--prune-releases` with
+`--release-limit N` when mirroring to CNB to automatically delete older
+destination releases beyond the kept window.
 
 What the pass does, per release, oldest first:
 

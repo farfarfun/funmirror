@@ -10,7 +10,7 @@ use tokio::process::Command;
 
 use crate::error::{MirrorError, Result};
 use crate::platforms::Platform;
-use crate::release_sync::sync_releases;
+use crate::release_sync::sync_releases_with_prune;
 use crate::retry::retry_async;
 use crate::types::{DetectOutcome, DetectResult, RepoRef, StateEntry, SyncResult, SyncStatus};
 
@@ -21,6 +21,7 @@ pub struct SyncContext {
     pub force: bool,
     pub sync_releases: bool,
     pub release_limit: usize,
+    pub prune_releases: bool,
     pub workdir: PathBuf,
     pub retry_attempts: usize,
     pub retry_delay: Duration,
@@ -35,6 +36,7 @@ impl SyncContext {
             force: true,
             sync_releases: false,
             release_limit: 0,
+            prune_releases: false,
             workdir,
             retry_attempts: 3,
             retry_delay: Duration::from_secs(5),
@@ -229,13 +231,14 @@ pub async fn sync_repo(
     }
 
     // Strictly after the push: destination releases require tags to already exist.
-    let released = match sync_releases(
+    let released = match sync_releases_with_prune(
         name,
         src_org,
         dst_org,
         ctx.src.as_ref(),
         ctx.dst.as_ref(),
         ctx.release_limit,
+        ctx.prune_releases,
         Some(ctx.workdir.as_path()),
     )
     .await

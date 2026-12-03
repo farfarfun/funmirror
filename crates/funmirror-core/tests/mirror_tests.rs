@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use funmirror_core::{
     append_github_output, append_github_step_summary, detect_repo, sync_org, sync_releases,
-    sync_repo, DetectOutcome, GitCodePlatform, GitHubPlatform, GitLabPlatform, GiteePlatform,
-    MirrorError, OrgSyncOptions, Platform, Release, ReleaseAsset, RepoRef, Result, StateEntry,
-    SyncContext, SyncStatus,
+    sync_releases_with_prune, sync_repo, CnbPlatform, CodeupPlatform, DetectOutcome,
+    GitCodePlatform, GitHubPlatform, GitLabPlatform, GiteePlatform, MirrorError, OrgSyncOptions,
+    Platform, Release, ReleaseAsset, RepoRef, Result, StateEntry, SyncContext, SyncStatus,
 };
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1225,5 +1225,300 @@ async fn end_to_end_real_git_mirror_empty_repo_and_releases() {
     assert_eq!(
         std::fs::read_to_string(&out_path).unwrap(),
         "mirrored=2\nskipped=0\nfailed=0\ntotal=2\n"
+    );
+}
+
+#[tokio::test]
+async fn cnb_platform_repo_and_presigned_release_upload_and_prune() {
+    let created_repo = Arc::new(Mutex::new(false));
+    let created_repo_h = Arc::clone(&created_repo);
+    let uploaded_bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let uploaded_bytes_h = Arc::clone(&uploaded_bytes);
+    let verified_calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let verified_calls_h = Arc::clone(&verified_calls);
+    let deleted_releases = Arc::new(Mutex::new(Vec::<String>::new()));
+    let deleted_releases_h = Arc::clone(&deleted_releases);
+    let put_had_auth = Arc::new(Mutex::new(false));
+    let put_had_auth_h = Arc::clone(&put_had_auth);
+
+    let (base, recorded) = spawn_mock_server(move |req| {
+        let target = req.target.as_str();
+        let method = req.method.as_str();
+
+        if method == "GET" && target.starts_with("/farfarfun/-/repos?page=1") {
+            return MockResp::json(200, r#"[{"name":"funspk"}]"#);
+        }
+        if method == "GET" && target.starts_with("/farfarfun/-/repos?page=2") {
+            return MockResp::json(200, r#"[]"#);
+        }
+        if method == "GET" && target == "/farfarfun/funspk/-/git/head" {
+            return MockResp::json(200, r#"{"name":"refs/heads/master","protected":false}"#);
+        }
+        if method == "GET" && target == "/farfarfun/funspk/-/git/branches/master" {
+            return MockResp::json(200, r#"{"name":"master","commit":{"sha":"deadbeef"}}"#);
+        }
+        if method == "GET" && target == "/farfarfun/funspk" {
+            let exists = *created_repo_h.lock().unwrap();
+            return if exists {
+                MockResp::json(200, r#"{"name":"funspk"}"#)
+            } else {
+                MockResp::text(404, "not found")
+            };
+        }
+        if method == "POST" && target == "/farfarfun/-/repos" {
+            *created_repo_h.lock().unwrap() = true;
+            return MockResp::json(201, r#"{"name":"funspk"}"#);
+        }
+        if method == "GET" && target == "/farfarfun/funspk/-/releases/tags/v2.0.0" {
+            return MockResp::text(404, "not found");
+        }
+        if method == "POST" && target == "/farfarfun/funspk/-/releases" {
+            return MockResp::json(201, r#"{"id":"rel-2","tag_name":"v2.0.0","assets":[]}"#);
+        }
+        if method == "GET" && target == "/farfarfun/funspk/-/releases/rel-2" {
+            return MockResp::json(200, r#"{"id":"rel-2","tag_name":"v2.0.0","assets":[]}"#);
+        }
+        if method == "POST" && target == "/farfarfun/funspk/-/releases/rel-2/asset-upload-url" {
+            return MockResp::json(
+                201,
+                r#"{"upload_url":"/presigned-put/pkg.spk","verify_url":"/farfarfun/funspk/-/releases/rel-2/asset-upload-confirmation/tok/pkg.spk","expires_in_sec":300}"#,
+            );
+        }
+        if method == "PUT" && target == "/presigned-put/pkg.spk" {
+            if req.headers.contains_key("authorization") {
+                *put_had_auth_h.lock().unwrap() = true;
+            }
+            *uploaded_bytes_h.lock().unwrap() = req.body.clone();
+            return MockResp::text(200, "");
+        }
+        if method == "POST"
+            && target.starts_with(
+                "/farfarfun/funspk/-/releases/rel-2/asset-upload-confirmation/tok/pkg.spk",
+            )
+        {
+            verified_calls_h.lock().unwrap().push(target.to_string());
+            return MockResp::json(200, r#"{"ok":true}"#);
+        }
+        if method == "GET" && target.starts_with("/farfarfun/funspk/-/releases?page=1") {
+            return MockResp::json(
+                200,
+                r#"[
+                    {"id":"rel-2","tag_name":"v2.0.0","name":"v2","body":"","draft":false,"prerelease":false,"tag_commitish":"master","assets":[{"id":"a2","name":"pkg.spk","size":11,"url":"/dl/pkg.spk"}]},
+                    {"id":"rel-1","tag_name":"v1.0.0","name":"v1","body":"","draft":false,"prerelease":false,"tag_commitish":"master","assets":[]}
+                ]"#,
+            );
+        }
+        if method == "GET" && target.starts_with("/farfarfun/funspk/-/releases?page=2") {
+            return MockResp::json(200, r#"[]"#);
+        }
+        if method == "DELETE" && target == "/farfarfun/funspk/-/releases/rel-1" {
+            deleted_releases_h.lock().unwrap().push("rel-1".to_string());
+            return MockResp::text(200, "");
+        }
+        if method == "GET" && target == "/dl/pkg.spk" {
+            return MockResp::bytes(200, b"hello-world".to_vec());
+        }
+        MockResp::text(404, &format!("unhandled {method} {target}"))
+    })
+    .await;
+
+    let cnb = CnbPlatform::new("cnb-secret".to_string(), Duration::from_secs(5))
+        .unwrap()
+        .with_api_base(&base)
+        .with_retry_delay(Duration::from_millis(1));
+
+    assert_eq!(cnb.name(), "cnb");
+    assert!(cnb.reads_releases());
+    assert!(cnb.writes_releases());
+    assert!(cnb.deletes_releases());
+    assert_eq!(
+        cnb.clone_url("farfarfun", "funspk"),
+        "https://cnb:cnb-secret@cnb.cool/farfarfun/funspk.git"
+    );
+
+    let repos = cnb.list_repos("farfarfun").await.unwrap();
+    assert_eq!(repos, vec![RepoRef::new("funspk", "master")]);
+    assert_eq!(
+        cnb.branch_sha("farfarfun", "funspk", "master")
+            .await
+            .unwrap(),
+        Some("deadbeef".to_string())
+    );
+    cnb.ensure_repo("farfarfun", "funspk").await.unwrap();
+    assert!(*created_repo.lock().unwrap());
+
+    // Source has only v2.0.0 (with 1 asset), destination already has v1.0.0 too.
+    // With prune=true and limit=1, v2.0.0 is uploaded and v1.0.0 is pruned.
+    let src = FakePlatform::with_releases("github", true, false);
+    {
+        let mut s = src.state.lock().unwrap();
+        let mut r2 = Release::new("v2.0.0");
+        r2.target_commitish = "master".to_string();
+        r2.assets = vec![ReleaseAsset::new("pkg.spk", 11)];
+        let r1 = Release::new("v1.0.0");
+        s.releases = vec![r2, r1];
+    }
+
+    let summary = sync_releases_with_prune(
+        "funspk",
+        "farfarfun",
+        "farfarfun",
+        src.as_ref(),
+        &cnb,
+        1,
+        true,
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(summary.releases_created, 1);
+    assert_eq!(summary.assets_uploaded, 1);
+    assert_eq!(summary.releases_deleted, 1);
+    assert_eq!(summary.describe(), "1 release(s), 1 asset(s), 1 pruned");
+    assert!(
+        !*put_had_auth.lock().unwrap(),
+        "presigned PUT must not carry Authorization header"
+    );
+    assert_eq!(*uploaded_bytes.lock().unwrap(), b"x"); // FakePlatform writes 1-byte "x"
+    assert_eq!(
+        *verified_calls.lock().unwrap(),
+        vec!["/farfarfun/funspk/-/releases/rel-2/asset-upload-confirmation/tok/pkg.spk?ttl=0"]
+    );
+    assert_eq!(*deleted_releases.lock().unwrap(), vec!["rel-1"]);
+
+    // Verify CNB can also act as a release source (download_asset).
+    let dst_dir = tempdir().unwrap();
+    let dl_path = dst_dir.path().join("pkg.spk");
+    let listed = cnb.list_releases("farfarfun", "funspk").await.unwrap();
+    assert_eq!(listed.len(), 2);
+    cnb.download_asset(&listed[0].assets[0], &dl_path)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&dl_path).unwrap(), b"hello-world");
+
+    // Verify CNB Accept & Bearer Authorization headers were sent on API requests.
+    let reqs = recorded.lock().unwrap();
+    let create_req = reqs
+        .iter()
+        .find(|r| r.method == "POST" && r.target == "/farfarfun/-/repos")
+        .unwrap();
+    assert_eq!(
+        create_req.headers.get("authorization").map(String::as_str),
+        Some("Bearer cnb-secret")
+    );
+    assert_eq!(
+        create_req.headers.get("accept").map(String::as_str),
+        Some("application/vnd.cnb.api+json")
+    );
+}
+
+#[tokio::test]
+async fn codeup_region_platform_repos_branches_ensure_and_https_token() {
+    let created_repo = Arc::new(Mutex::new(false));
+    let created_repo_h = Arc::clone(&created_repo);
+
+    let (base, recorded) = spawn_mock_server(move |req| {
+        let target = req.target.as_str();
+        let method = req.method.as_str();
+
+        if method == "GET" && target.starts_with("/oapi/v1/codeup/repositories?page=1") {
+            return MockResp::json(
+                200,
+                r#"{"success":true,"result":[
+                    {"name":"funspk","path":"funspk","pathWithNamespace":"farfarfun/funspk","defaultBranch":"master","httpUrlToRepository":"https://farfarfun-cn-hangzhou.devops.aliyuncs.com/codeup/farfarfun/funspk.git"},
+                    {"name":"other","path":"other","pathWithNamespace":"otherorg/other","defaultBranch":"main"}
+                ]}"#,
+            );
+        }
+        if method == "GET" && target.starts_with("/oapi/v1/codeup/repositories?page=2") {
+            return MockResp::json(200, r#"{"success":true,"result":[]}"#);
+        }
+        if method == "GET" && target == "/oapi/v1/codeup/repositories/farfarfun%2Ffunspk" {
+            let exists = *created_repo_h.lock().unwrap();
+            return if exists {
+                MockResp::json(
+                    200,
+                    r#"{"name":"funspk","path":"funspk","defaultBranch":"master","httpUrlToRepository":"https://farfarfun-cn-hangzhou.devops.aliyuncs.com/codeup/farfarfun/funspk.git"}"#,
+                )
+            } else {
+                MockResp::text(404, "not found")
+            };
+        }
+        if method == "POST"
+            && target == "/oapi/v1/codeup/repositories?createParentPath=true"
+        {
+            *created_repo_h.lock().unwrap() = true;
+            return MockResp::json(
+                201,
+                r#"{"result":{"name":"funspk","path":"funspk","defaultBranch":"master","httpUrlToRepository":"https://farfarfun-cn-hangzhou.devops.aliyuncs.com/codeup/farfarfun/funspk.git"}}"#,
+            );
+        }
+        if method == "GET"
+            && target == "/oapi/v1/codeup/repositories/farfarfun%2Ffunspk/branches/master"
+        {
+            return MockResp::json(
+                200,
+                r#"{"result":{"name":"master","commit":{"id":"abcdef1234"}}}"#,
+            );
+        }
+        MockResp::text(404, &format!("unhandled {method} {target}"))
+    })
+    .await;
+
+    let codeup = CodeupPlatform::new(
+        "alice@example.com:pt-secret123".to_string(),
+        "farfarfun-cn-hangzhou.devops.aliyuncs.com".to_string(),
+        Duration::from_secs(5),
+    )
+    .unwrap()
+    .with_api_base(&base)
+    .with_retry_delay(Duration::from_millis(1));
+
+    assert_eq!(codeup.name(), "codeup");
+    assert!(!codeup.reads_releases());
+    assert!(!codeup.writes_releases());
+
+    // Before caching httpUrlToRepository, falls back to endpoint host + org/repo.git
+    assert_eq!(
+        codeup.clone_url("farfarfun", "funspk"),
+        "https://alice%40example.com:pt-secret123@farfarfun-cn-hangzhou.devops.aliyuncs.com/farfarfun/funspk.git"
+    );
+
+    // ensure_repo creates via Region API and caches exact httpUrlToRepository
+    codeup.ensure_repo("farfarfun", "funspk").await.unwrap();
+    assert!(*created_repo.lock().unwrap());
+    assert_eq!(
+        codeup.push_url("farfarfun", "funspk"),
+        "https://alice%40example.com:pt-secret123@farfarfun-cn-hangzhou.devops.aliyuncs.com/codeup/farfarfun/funspk.git"
+    );
+
+    // list_repos filters to matching org prefix
+    let repos = codeup.list_repos("farfarfun").await.unwrap();
+    assert_eq!(repos, vec![RepoRef::new("funspk", "master")]);
+    assert_eq!(
+        codeup.default_branch("farfarfun", "funspk").await.unwrap(),
+        Some("master".to_string())
+    );
+    assert_eq!(
+        codeup
+            .branch_sha("farfarfun", "funspk", "master")
+            .await
+            .unwrap(),
+        Some("abcdef1234".to_string())
+    );
+
+    // Verify x-yunxiao-token header contains ONLY the PAT (not the username prefix)
+    let reqs = recorded.lock().unwrap();
+    let create_req = reqs
+        .iter()
+        .find(|r| r.method == "POST" && r.target.starts_with("/oapi/v1/codeup/repositories"))
+        .unwrap();
+    assert_eq!(
+        create_req
+            .headers
+            .get("x-yunxiao-token")
+            .map(String::as_str),
+        Some("pt-secret123")
     );
 }

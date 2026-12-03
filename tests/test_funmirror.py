@@ -54,9 +54,9 @@ def _cli_binary() -> Path:
 
 
 def test_version_and_zero_runtime_deps_and_no_console_scripts():
-    assert funmirror.__version__ == "0.7.0"
+    assert funmirror.__version__ == "0.8.0"
     dist = metadata.distribution("funmirror")
-    assert dist.version == "0.7.0"
+    assert dist.version == "0.8.0"
     assert not dist.requires, f"expected zero runtime deps, got {dist.requires}"
     console_scripts = [ep for ep in dist.entry_points if ep.group == "console_scripts"]
     assert not console_scripts, f"wheel must not install console_scripts: {console_scripts}"
@@ -71,7 +71,31 @@ def test_mirror_config_validation_and_defaults():
     assert cfg.incremental is False
     assert cfg.sync_releases is False
     assert cfg.release_limit == 0
+    assert cfg.prune_releases is False
     assert cfg.timeout == 30
+
+    cnb_cfg = funmirror.MirrorConfig(
+        "github",
+        "cnb",
+        "src-org",
+        "dst-org",
+        sync_releases=True,
+        release_limit=5,
+        prune_releases=True,
+    )
+    assert cnb_cfg.dst_platform == "cnb"
+    assert cnb_cfg.prune_releases is True
+
+    codeup_cfg = funmirror.MirrorConfig(
+        "github",
+        "codeup",
+        "src-org",
+        "dst-org",
+        dst_endpoint="farfarfun-cn-hangzhou.devops.aliyuncs.com",
+        dst_token="user:pt-xxx",
+    )
+    assert codeup_cfg.dst_platform == "codeup"
+    assert codeup_cfg.dst_endpoint == "farfarfun-cn-hangzhou.devops.aliyuncs.com"
 
     with pytest.raises(ValueError, match="unknown platform"):
         funmirror.MirrorConfig("bitbucket", "gitee", "a", "b")
@@ -89,6 +113,11 @@ def test_release_sync_summary_behavior():
     changed = funmirror.ReleaseSyncSummary(releases_created=1, assets_uploaded=2, releases_checked=2)
     assert bool(changed) is True
     assert changed.describe() == "1 release(s), 2 asset(s)"
+
+    pruned = funmirror.ReleaseSyncSummary(releases_deleted=2)
+    assert bool(pruned) is True
+    assert pruned.releases_deleted == 2
+    assert pruned.describe() == "2 pruned"
 
 
 def test_state_helpers_round_trip_and_namespace_isolation(tmp_path: Path):
@@ -251,7 +280,7 @@ def test_native_cli_version_help_errors_and_e2e(tmp_path: Path):
     cli = _cli_binary()
 
     ver = subprocess.run([str(cli), "--version"], capture_output=True, text=True, check=True)
-    assert "0.7.0" in ver.stdout
+    assert "0.8.0" in ver.stdout
 
     hlp = subprocess.run([str(cli), "--help"], capture_output=True, text=True, check=True)
     assert "mirror" in hlp.stdout

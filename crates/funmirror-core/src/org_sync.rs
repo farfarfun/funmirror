@@ -221,6 +221,7 @@ pub async fn mirror_org(config: &MirrorConfig) -> Result<MirrorSummary> {
     ctx.force = config.force;
     ctx.sync_releases = config.sync_releases;
     ctx.release_limit = config.release_limit;
+    ctx.prune_releases = config.prune_releases;
 
     let namespace = state_namespace(
         config.src_platform.as_str(),

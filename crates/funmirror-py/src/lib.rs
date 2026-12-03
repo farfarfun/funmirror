@@ -12,7 +12,7 @@ use std::sync::Arc;
 use funmirror_core::{
     load_state as core_load_state, make_platform, mirror_org as core_mirror_org,
     save_state as core_save_state, state_namespace as core_state_namespace,
-    sync_releases as core_sync_releases, sync_repo as core_sync_repo,
+    sync_releases_with_prune as core_sync_releases_with_prune, sync_repo as core_sync_repo,
     MirrorConfig as CoreMirrorConfig, MirrorError, MirrorSummary as CoreMirrorSummary,
     PlatformConfig, PlatformKind, ReleaseSyncSummary as CoreReleaseSyncSummary, RepoRef,
     StateEntry, SyncContext, SyncResult as CoreSyncResult,
@@ -89,6 +89,8 @@ pub struct MirrorConfig {
     #[pyo3(get, set)]
     pub release_limit: usize,
     #[pyo3(get, set)]
+    pub prune_releases: bool,
+    #[pyo3(get, set)]
     pub timeout: u64,
 }
 
@@ -115,6 +117,7 @@ impl MirrorConfig {
         incremental = false,
         sync_releases = false,
         release_limit = 0,
+        prune_releases = false,
         timeout = 30,
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -137,6 +140,7 @@ impl MirrorConfig {
         incremental: bool,
         sync_releases: bool,
         release_limit: usize,
+        prune_releases: bool,
         timeout: u64,
     ) -> PyResult<Self> {
         let src_kind = parse_platform(src_platform)?;
@@ -160,6 +164,7 @@ impl MirrorConfig {
             incremental,
             sync_releases,
             release_limit,
+            prune_releases,
             timeout,
         })
     }
@@ -201,6 +206,7 @@ impl MirrorConfig {
         cfg.incremental = self.incremental;
         cfg.sync_releases = self.sync_releases;
         cfg.release_limit = self.release_limit;
+        cfg.prune_releases = self.prune_releases;
         cfg.timeout_secs = self.timeout;
         Ok(cfg)
     }
@@ -338,6 +344,8 @@ pub struct ReleaseSyncSummary {
     pub assets_uploaded: usize,
     #[pyo3(get)]
     pub releases_checked: usize,
+    #[pyo3(get)]
+    pub releases_deleted: usize,
 }
 
 impl From<CoreReleaseSyncSummary> for ReleaseSyncSummary {
@@ -346,6 +354,7 @@ impl From<CoreReleaseSyncSummary> for ReleaseSyncSummary {
             releases_created: s.releases_created,
             assets_uploaded: s.assets_uploaded,
             releases_checked: s.releases_checked,
+            releases_deleted: s.releases_deleted,
         }
     }
 }
@@ -353,12 +362,18 @@ impl From<CoreReleaseSyncSummary> for ReleaseSyncSummary {
 #[pymethods]
 impl ReleaseSyncSummary {
     #[new]
-    #[pyo3(signature = (releases_created = 0, assets_uploaded = 0, releases_checked = 0))]
-    fn new(releases_created: usize, assets_uploaded: usize, releases_checked: usize) -> Self {
+    #[pyo3(signature = (releases_created = 0, assets_uploaded = 0, releases_checked = 0, releases_deleted = 0))]
+    fn new(
+        releases_created: usize,
+        assets_uploaded: usize,
+        releases_checked: usize,
+        releases_deleted: usize,
+    ) -> Self {
         Self {
             releases_created,
             assets_uploaded,
             releases_checked,
+            releases_deleted,
         }
     }
 
@@ -367,18 +382,19 @@ impl ReleaseSyncSummary {
             releases_created: self.releases_created,
             assets_uploaded: self.assets_uploaded,
             releases_checked: self.releases_checked,
+            releases_deleted: self.releases_deleted,
         }
         .describe()
     }
 
     fn __bool__(&self) -> bool {
-        self.releases_created > 0 || self.assets_uploaded > 0
+        self.releases_created > 0 || self.assets_uploaded > 0 || self.releases_deleted > 0
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "ReleaseSyncSummary(releases_created={}, assets_uploaded={}, releases_checked={})",
-            self.releases_created, self.assets_uploaded, self.releases_checked
+            "ReleaseSyncSummary(releases_created={}, assets_uploaded={}, releases_checked={}, releases_deleted={})",
+            self.releases_created, self.assets_uploaded, self.releases_checked, self.releases_deleted
         )
     }
 }
@@ -422,6 +438,7 @@ fn state_map_to_pydict<'py>(
     incremental = false,
     sync_releases = false,
     release_limit = 0,
+    prune_releases = false,
     timeout = 30,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -446,6 +463,7 @@ fn mirror_org(
     incremental: bool,
     sync_releases: bool,
     release_limit: usize,
+    prune_releases: bool,
     timeout: u64,
 ) -> PyResult<MirrorSummary> {
     let core_cfg = match config {
@@ -482,6 +500,7 @@ fn mirror_org(
                 incremental,
                 sync_releases,
                 release_limit,
+                prune_releases,
                 timeout,
             )?
             .to_core()?
@@ -513,6 +532,7 @@ fn mirror_org(
     force = true,
     sync_releases = false,
     release_limit = 0,
+    prune_releases = false,
     timeout = 30,
     src_sha = None,
     git_up_to_date = false,
@@ -535,6 +555,7 @@ fn sync_repo(
     force: bool,
     sync_releases: bool,
     release_limit: usize,
+    prune_releases: bool,
     timeout: u64,
     src_sha: Option<String>,
     git_up_to_date: bool,
@@ -568,6 +589,7 @@ fn sync_repo(
             ctx.force = force;
             ctx.sync_releases = sync_releases;
             ctx.release_limit = release_limit;
+            ctx.prune_releases = prune_releases;
             let ctx = Arc::new(ctx);
             block_on_tokio(async move {
                 Ok(core_sync_repo(&repo, &src_org, &dst_org, &ctx, src_sha, git_up_to_date).await)
@@ -594,6 +616,7 @@ fn sync_repo(
     src_endpoint = "",
     dst_endpoint = "",
     limit = 0,
+    prune = false,
     timeout = 30,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -611,6 +634,7 @@ fn sync_releases(
     src_endpoint: &str,
     dst_endpoint: &str,
     limit: usize,
+    prune: bool,
     timeout: u64,
 ) -> PyResult<ReleaseSyncSummary> {
     let src_cfg = PlatformConfig {
@@ -650,13 +674,14 @@ fn sync_releases(
                 )));
             }
             block_on_tokio(async move {
-                core_sync_releases(
+                core_sync_releases_with_prune(
                     &repo_name,
                     &src_org,
                     &dst_org,
                     src.as_ref(),
                     dst.as_ref(),
                     limit,
+                    prune,
                     None,
                 )
                 .await

@@ -18,9 +18,10 @@ pub use org_sync::{
     OrgSyncOptions,
 };
 pub use platforms::{
-    make_platform, GitCodePlatform, GitHubPlatform, GitLabPlatform, GiteePlatform, Platform,
+    make_platform, CnbPlatform, CodeupPlatform, GitCodePlatform, GitHubPlatform, GitLabPlatform,
+    GiteePlatform, Platform,
 };
-pub use release_sync::sync_releases;
+pub use release_sync::{sync_releases, sync_releases_with_prune};
 pub use repo_sync::{detect_repo, sync_repo, SyncContext};
 pub use state::{load_state, save_state, state_namespace};
 pub use types::{

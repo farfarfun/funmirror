@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- **CNB (`cnb.cool`) platform support (`--src-platform cnb` / `--dst-platform cnb`)**: full Git HTTPS Token mirroring plus Release & presigned asset reading, writing, and deletion (`funmirror-core` 0.2.0).
+- **Release pruning (`--prune-releases` / `prune_releases=True`)**: optionally remove stale destination releases outside the kept `--release-limit` window on destinations that support deleting releases (such as CNB), keeping destination storage bounded while retaining full history on the source.
+- **Aliyun Yunxiao Codeup platform support (`--src-platform codeup` / `--dst-platform codeup`)**: supports Region edition (`--dst-endpoint <org-domain>.devops.aliyuncs.com`) and Central edition via `x-yunxiao-token`, HTTPS Token Git auth (`<username>:<pat>` or bare `<pat>`), cached `httpUrlToRepository`, and automatic repo/group creation (`createParentPath=true`).
+
 ## 0.7.0
 
 Rewrite `funmirror` in Rust with the 3-crate workspace architecture (`funmirror-core`, `funmirror`, `funmirror-py`):

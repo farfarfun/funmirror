@@ -17,11 +17,14 @@ pub enum PlatformKind {
     Gitee,
     GitLab,
     GitCode,
+    Cnb,
+    Codeup,
 }
 
 impl PlatformKind {
     /// All supported platform names in canonical order.
-    pub const ALL: &'static [&'static str] = &["github", "gitee", "gitlab", "gitcode"];
+    pub const ALL: &'static [&'static str] =
+        &["github", "gitee", "gitlab", "gitcode", "cnb", "codeup"];
 
     /// Lowercase platform identifier used in CLI flags and state namespaces.
     pub const fn as_str(self) -> &'static str {
@@ -30,6 +33,8 @@ impl PlatformKind {
             Self::Gitee => "gitee",
             Self::GitLab => "gitlab",
             Self::GitCode => "gitcode",
+            Self::Cnb => "cnb",
+            Self::Codeup => "codeup",
         }
     }
 }
@@ -49,6 +54,8 @@ impl FromStr for PlatformKind {
             "gitee" => Ok(Self::Gitee),
             "gitlab" => Ok(Self::GitLab),
             "gitcode" => Ok(Self::GitCode),
+            "cnb" => Ok(Self::Cnb),
+            "codeup" | "aliyun" => Ok(Self::Codeup),
             _ => Err(MirrorError::InvalidPlatform(s.to_string())),
         }
     }
@@ -134,6 +141,8 @@ impl ReleaseAsset {
 /// A published release on a hosting platform.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
+    #[serde(default)]
+    pub id: String,
     pub tag: String,
     pub name: String,
     pub body: String,
@@ -145,6 +154,7 @@ pub struct Release {
 impl Release {
     pub fn new(tag: impl Into<String>) -> Self {
         Self {
+            id: String::new(),
             tag: tag.into(),
             name: String::new(),
             body: String::new(),
@@ -249,12 +259,14 @@ pub struct ReleaseSyncSummary {
     pub releases_created: usize,
     pub assets_uploaded: usize,
     pub releases_checked: usize,
+    #[serde(default)]
+    pub releases_deleted: usize,
 }
 
 impl ReleaseSyncSummary {
-    /// Returns `true` when at least one release was created or one asset uploaded.
+    /// Returns `true` when at least one release was created, pruned, or one asset uploaded.
     pub fn changed(&self) -> bool {
-        self.releases_created > 0 || self.assets_uploaded > 0
+        self.releases_created > 0 || self.assets_uploaded > 0 || self.releases_deleted > 0
     }
 
     /// Human-readable one-line description matching historical `funmirror` logs.
@@ -265,6 +277,9 @@ impl ReleaseSyncSummary {
         }
         if self.assets_uploaded > 0 {
             bits.push(format!("{} asset(s)", self.assets_uploaded));
+        }
+        if self.releases_deleted > 0 {
+            bits.push(format!("{} pruned", self.releases_deleted));
         }
         if !bits.is_empty() {
             return bits.join(", ");
@@ -297,6 +312,8 @@ pub struct MirrorConfig {
     pub incremental: bool,
     pub sync_releases: bool,
     pub release_limit: usize,
+    #[serde(default)]
+    pub prune_releases: bool,
     pub timeout_secs: u64,
 }
 
@@ -327,6 +344,7 @@ impl MirrorConfig {
             incremental: false,
             sync_releases: false,
             release_limit: 0,
+            prune_releases: false,
             timeout_secs: 30,
         }
     }

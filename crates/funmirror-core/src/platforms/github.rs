@@ -44,6 +44,8 @@ struct GhCommit {
 
 #[derive(Deserialize)]
 struct GhRelease {
+    #[serde(default)]
+    id: serde_json::Value,
     tag_name: String,
     name: Option<String>,
     body: Option<String>,
@@ -319,7 +321,13 @@ impl Platform for GitHubPlatform {
                         id: String::new(),
                     })
                     .collect();
+                let release_id = match &item.id {
+                    serde_json::Value::Null => String::new(),
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
                 releases.push(Release {
+                    id: release_id,
                     tag: item.tag_name,
                     name: item.name.unwrap_or_default(),
                     body: item.body.unwrap_or_default(),

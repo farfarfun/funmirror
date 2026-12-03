@@ -23,6 +23,7 @@ class MirrorConfig:
     incremental: bool
     sync_releases: bool
     release_limit: int
+    prune_releases: bool
     timeout: int
 
     def __init__(
@@ -46,6 +47,7 @@ class MirrorConfig:
         incremental: bool = False,
         sync_releases: bool = False,
         release_limit: int = 0,
+        prune_releases: bool = False,
         timeout: int = 30,
     ) -> None: ...
 
@@ -90,11 +92,14 @@ class ReleaseSyncSummary:
     def assets_uploaded(self) -> int: ...
     @property
     def releases_checked(self) -> int: ...
+    @property
+    def releases_deleted(self) -> int: ...
     def __init__(
         self,
         releases_created: int = 0,
         assets_uploaded: int = 0,
         releases_checked: int = 0,
+        releases_deleted: int = 0,
     ) -> None: ...
     def describe(self) -> str: ...
     def __bool__(self) -> bool: ...
@@ -120,6 +125,7 @@ def mirror_org(
     incremental: bool = False,
     sync_releases: bool = False,
     release_limit: int = 0,
+    prune_releases: bool = False,
     timeout: int = 30,
 ) -> MirrorSummary: ...
 
@@ -140,6 +146,7 @@ def sync_repo(
     force: bool = True,
     sync_releases: bool = False,
     release_limit: int = 0,
+    prune_releases: bool = False,
     timeout: int = 30,
     src_sha: str | None = None,
     git_up_to_date: bool = False,
@@ -159,6 +166,7 @@ def sync_releases(
     src_endpoint: str = "",
     dst_endpoint: str = "",
     limit: int = 0,
+    prune: bool = False,
     timeout: int = 30,
 ) -> ReleaseSyncSummary: ...
 

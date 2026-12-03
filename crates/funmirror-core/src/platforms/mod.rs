@@ -1,5 +1,7 @@
-//! Hosting platform trait and implementations (GitHub, Gitee, GitLab, GitCode).
+//! Hosting platform trait and implementations (GitHub, Gitee, GitLab, GitCode, CNB, Codeup).
 
+pub mod cnb;
+pub mod codeup;
 pub mod gitcode;
 pub mod gitee;
 pub mod github;
@@ -15,6 +17,8 @@ use async_trait::async_trait;
 use crate::error::{MirrorError, Result};
 use crate::types::{PlatformConfig, PlatformKind, Release, ReleaseAsset, RepoRef};
 
+pub use cnb::CnbPlatform;
+pub use codeup::CodeupPlatform;
 pub use gitcode::GitCodePlatform;
 pub use gitee::GiteePlatform;
 pub use github::GitHubPlatform;
@@ -37,6 +41,11 @@ pub trait Platform: Send + Sync {
 
     /// Whether this platform can create releases and upload/delete assets.
     fn writes_releases(&self) -> bool {
+        false
+    }
+
+    /// Whether this platform can delete entire releases (for pruning stale mirrored releases).
+    fn deletes_releases(&self) -> bool {
         false
     }
 
@@ -138,6 +147,14 @@ pub trait Platform: Send + Sync {
             self.name()
         )))
     }
+
+    /// Delete an entire release on the destination (used when `--prune-releases` is enabled).
+    async fn delete_release(&self, _org: &str, _repo: &str, _release_id: &str) -> Result<()> {
+        Err(MirrorError::ReleasesUnsupported(format!(
+            "{} cannot delete releases",
+            self.name()
+        )))
+    }
 }
 
 /// Build the shared reqwest client with rustls roots and a descriptive User-Agent.
@@ -217,6 +234,28 @@ pub fn make_platform(config: &PlatformConfig, timeout_secs: u64) -> Result<Arc<d
             }
             Ok(Arc::new(p))
         }
+        PlatformKind::Cnb => {
+            let mut p =
+                CnbPlatform::with_endpoint(config.token.clone(), &config.endpoint, timeout)?;
+            if let Some(api_base) = &config.api_base {
+                p = p.with_api_base(api_base.clone());
+            }
+            if let Some(git_base) = &config.git_base {
+                p = p.with_git_base(git_base.clone());
+            }
+            Ok(Arc::new(p))
+        }
+        PlatformKind::Codeup => {
+            let mut p =
+                CodeupPlatform::new(config.token.clone(), config.endpoint.clone(), timeout)?;
+            if let Some(api_base) = &config.api_base {
+                p = p.with_api_base(api_base.clone());
+            }
+            if let Some(git_base) = &config.git_base {
+                p = p.with_git_base(git_base.clone());
+            }
+            Ok(Arc::new(p))
+        }
     }
 }
 
@@ -249,6 +288,17 @@ mod tests {
                 .name(),
             "gitcode"
         );
+
+        assert_eq!(
+            make_platform(&PlatformConfig::new(PlatformKind::Cnb), 30)
+                .unwrap()
+                .name(),
+            "cnb"
+        );
+
+        let mut codeup_cfg = PlatformConfig::new(PlatformKind::Codeup);
+        codeup_cfg.endpoint = "farfarfun-cn-hangzhou.devops.aliyuncs.com".to_string();
+        assert_eq!(make_platform(&codeup_cfg, 30).unwrap().name(), "codeup");
     }
 
     #[test]

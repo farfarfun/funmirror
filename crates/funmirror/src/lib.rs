@@ -17,6 +17,8 @@ pub enum CliPlatform {
     Gitee,
     Gitlab,
     Gitcode,
+    Cnb,
+    Codeup,
 }
 
 impl From<CliPlatform> for PlatformKind {
@@ -26,6 +28,8 @@ impl From<CliPlatform> for PlatformKind {
             CliPlatform::Gitee => PlatformKind::Gitee,
             CliPlatform::Gitlab => PlatformKind::GitLab,
             CliPlatform::Gitcode => PlatformKind::GitCode,
+            CliPlatform::Cnb => PlatformKind::Cnb,
+            CliPlatform::Codeup => PlatformKind::Codeup,
         }
     }
 }
@@ -131,6 +135,10 @@ pub struct MirrorArgs {
     #[arg(long = "release-limit", default_value_t = 0)]
     pub release_limit: usize,
 
+    /// Delete stale destination releases outside the mirrored set (when destination supports it, e.g. CNB)
+    #[arg(long = "prune-releases", action = ArgAction::SetTrue)]
+    pub prune_releases: bool,
+
     /// HTTP API timeout in seconds
     #[arg(long = "timeout", default_value_t = 30)]
     pub timeout: u64,
@@ -173,6 +181,7 @@ impl MirrorArgs {
         cfg.incremental = self.incremental;
         cfg.sync_releases = self.sync_releases && !self.no_sync_releases;
         cfg.release_limit = self.release_limit;
+        cfg.prune_releases = self.prune_releases;
         cfg.timeout_secs = self.timeout;
         cfg
     }
@@ -285,6 +294,7 @@ mod tests {
             "--sync-releases",
             "--release-limit",
             "5",
+            "--prune-releases",
             "--timeout",
             "45",
         ])
@@ -310,6 +320,7 @@ mod tests {
         assert!(cfg.incremental);
         assert!(cfg.sync_releases);
         assert_eq!(cfg.release_limit, 5);
+        assert!(cfg.prune_releases);
         assert_eq!(cfg.timeout_secs, 45);
     }
 
@@ -335,7 +346,63 @@ mod tests {
         assert!(!cfg.incremental);
         assert!(!cfg.sync_releases);
         assert_eq!(cfg.release_limit, 0);
+        assert!(!cfg.prune_releases);
         assert_eq!(cfg.timeout_secs, 30);
+    }
+
+    #[test]
+    fn parses_cnb_platform() {
+        let cli = Cli::try_parse_from([
+            "funmirror",
+            "mirror",
+            "--src-platform",
+            "github",
+            "--dst-platform",
+            "cnb",
+            "--src-org",
+            "farfarfun",
+            "--dst-org",
+            "farfarfun",
+            "--sync-releases",
+            "--release-limit",
+            "5",
+            "--prune-releases",
+        ])
+        .unwrap();
+        let Commands::Mirror(args) = cli.command;
+        let cfg = args.into_config();
+        assert_eq!(cfg.dst_platform, PlatformKind::Cnb);
+        assert!(cfg.sync_releases);
+        assert_eq!(cfg.release_limit, 5);
+        assert!(cfg.prune_releases);
+    }
+
+    #[test]
+    fn parses_codeup_platform() {
+        let cli = Cli::try_parse_from([
+            "funmirror",
+            "mirror",
+            "--src-platform",
+            "github",
+            "--dst-platform",
+            "codeup",
+            "--src-org",
+            "farfarfun",
+            "--dst-org",
+            "farfarfun",
+            "--dst-endpoint",
+            "farfarfun-cn-hangzhou.devops.aliyuncs.com",
+            "--dst-token",
+            "myuser:pt-secret",
+        ])
+        .unwrap();
+        let Commands::Mirror(args) = cli.command;
+        let cfg = args.into_config();
+        assert_eq!(cfg.dst_platform, PlatformKind::Codeup);
+        assert_eq!(
+            cfg.dst_endpoint,
+            "farfarfun-cn-hangzhou.devops.aliyuncs.com"
+        );
     }
 
     #[test]
