@@ -9,7 +9,7 @@ use log::info;
 use reqwest::header::{
     HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
@@ -34,6 +34,15 @@ pub struct CnbPlatform {
     retry_delay: Duration,
 }
 
+/// Deserialize a JSON `null` (common in Go APIs for nil slices/strings) as `T::default()`.
+fn null_to_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Deserialize)]
 struct CnbRepo {
     name: String,
@@ -43,6 +52,7 @@ struct CnbRepo {
 
 #[derive(Deserialize)]
 struct CnbHeadRef {
+    #[serde(default, deserialize_with = "null_to_default")]
     name: String,
 }
 
@@ -59,30 +69,31 @@ struct CnbCommit {
 #[derive(Deserialize)]
 struct CnbRelease {
     id: serde_json::Value,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     tag_name: String,
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
     body: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     draft: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     prerelease: bool,
     #[serde(default)]
     tag_commitish: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     assets: Vec<CnbAsset>,
 }
 
 #[derive(Deserialize)]
 struct CnbAsset {
     id: serde_json::Value,
+    #[serde(default, deserialize_with = "null_to_default")]
     name: String,
     size: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     url: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     browser_download_url: String,
 }
 
@@ -355,7 +366,10 @@ impl Platform for CnbPlatform {
                     message: text,
                 });
             }
-            let items: Vec<CnbRepo> = resp.json().await?;
+            let items: Vec<CnbRepo> = resp
+                .json::<Option<Vec<CnbRepo>>>()
+                .await?
+                .unwrap_or_default();
             if items.is_empty() {
                 break;
             }
@@ -472,7 +486,10 @@ impl Platform for CnbPlatform {
                     message: text,
                 });
             }
-            let items: Vec<CnbRelease> = resp.json().await?;
+            let items: Vec<CnbRelease> = resp
+                .json::<Option<Vec<CnbRelease>>>()
+                .await?
+                .unwrap_or_default();
             if items.is_empty() {
                 break;
             }

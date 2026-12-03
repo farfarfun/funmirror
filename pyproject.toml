@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "funmirror"
-version = "0.8.0"
+version = "0.8.1"
 description = "Mirror git repositories and releases between hosting platforms (GitHub/Gitee/GitLab/GitCode)"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -54,9 +54,9 @@ def _cli_binary() -> Path:
 
 
 def test_version_and_zero_runtime_deps_and_no_console_scripts():
-    assert funmirror.__version__ == "0.8.0"
+    assert funmirror.__version__ == "0.8.1"
     dist = metadata.distribution("funmirror")
-    assert dist.version == "0.8.0"
+    assert dist.version == "0.8.1"
     assert not dist.requires, f"expected zero runtime deps, got {dist.requires}"
     console_scripts = [ep for ep in dist.entry_points if ep.group == "console_scripts"]
     assert not console_scripts, f"wheel must not install console_scripts: {console_scripts}"
@@ -280,7 +280,7 @@ def test_native_cli_version_help_errors_and_e2e(tmp_path: Path):
     cli = _cli_binary()
 
     ver = subprocess.run([str(cli), "--version"], capture_output=True, text=True, check=True)
-    assert "0.8.0" in ver.stdout
+    assert "0.8.1" in ver.stdout
 
     hlp = subprocess.run([str(cli), "--help"], capture_output=True, text=True, check=True)
     assert "mirror" in hlp.stdout

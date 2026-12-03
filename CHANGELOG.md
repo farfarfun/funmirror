@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- Fix CNB release deserialization when CNB's Go API returns `"assets": null` on freshly created releases (`funmirror-core` 0.2.1).
+
 ## 0.8.0
 
 - **CNB (`cnb.cool`) platform support (`--src-platform cnb` / `--dst-platform cnb`)**: full Git HTTPS Token mirroring plus Release & presigned asset reading, writing, and deletion (`funmirror-core` 0.2.0).

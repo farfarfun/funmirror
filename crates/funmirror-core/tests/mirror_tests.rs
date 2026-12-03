@@ -1273,7 +1273,8 @@ async fn cnb_platform_repo_and_presigned_release_upload_and_prune() {
             return MockResp::text(404, "not found");
         }
         if method == "POST" && target == "/farfarfun/funspk/-/releases" {
-            return MockResp::json(201, r#"{"id":"rel-2","tag_name":"v2.0.0","assets":[]}"#);
+            // Live CNB Go API returns `"assets": null` on freshly created releases.
+            return MockResp::json(201, r#"{"id":"rel-2","tag_name":"v2.0.0","assets":null}"#);
         }
         if method == "GET" && target == "/farfarfun/funspk/-/releases/rel-2" {
             return MockResp::json(200, r#"{"id":"rel-2","tag_name":"v2.0.0","assets":[]}"#);
